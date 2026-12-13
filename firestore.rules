@@ -1,0 +1,45 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: events
+// Document ID: "live" (single shared tournament document)
+// Fields:
+//   - payload: string (required, JSON-encoded AppState, max ~900KB)
+//   - updatedAt: number (required, client millis timestamp)
+//   - updatedBy: string (required, client/device id, max 128 chars)
+//   - schemaVersion: number (required, currently 1)
+//
+// Access pattern: event-day multi-device sync without volunteer logins.
+// Auth is optional — if Anonymous Auth is enabled, devices still sign in,
+// but rules currently allow the validated live document for tournament use.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isValidEvent(data) {
+      return data.keys().hasOnly(['payload', 'updatedAt', 'updatedBy', 'schemaVersion'])
+        && data.payload is string
+        && data.payload.size() > 0
+        && data.payload.size() < 900000
+        && data.updatedAt is number
+        && data.updatedAt > 0
+        && data.updatedBy is string
+        && data.updatedBy.size() > 0
+        && data.updatedBy.size() <= 128
+        && data.schemaVersion is number
+        && data.schemaVersion == 1;
+    }
+
+    match /events/{eventId} {
+      // Prototype: only the shared live tournament doc is writable, and only
+      // when the schema validates. Delete is denied. Review before a public launch.
+      allow read: if eventId == 'live';
+      allow create, update: if eventId == 'live' && isValidEvent(request.resource.data);
+      allow delete: if false;
+    }
+  }
+}
